@@ -21,4 +21,4 @@ RUN pip install --no-cache-dir --upgrade pip && \
 ENV PORT=8000
 
 # Start the MCP server
-CMD ["alpaca-mcp-server", "serve", "--transport", "streamable-http", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["sh", "-c", "exec uvicorn alpaca_mcp_server.app:app --host 0.0.0.0 --port ${PORT}"]

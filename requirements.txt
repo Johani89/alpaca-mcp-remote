@@ -1,10 +1,10 @@
-alpaca-py
+alpaca-py>=0.45,<0.46
 mcp==1.21.0
 python-dotenv
-fastapi==0.115.0
-uvicorn[standard]==0.30.6
+fastapi>=0.115.2,<1
+uvicorn[standard]>=0.31.1,<1
 pandas
 numpy
 ta
-pydantic
+pydantic>=2.11,<2.12
 playwright>=1.49.0

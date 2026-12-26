@@ -17,17 +17,20 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 from . import __version__
+from . import browser_tools  # noqa: F401 - registers the browser tools
 from .server import AuthHeaderMiddleware, mcp
 
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-MANIFEST_PATH = PROJECT_ROOT / ".well-known" / "mcp" / "manifest.json"
+# Beside the source tree in a checkout, or in the working directory once pip-installed.
+MANIFEST_PATHS = [root / ".well-known" / "mcp" / "manifest.json"
+                  for root in (Path(__file__).resolve().parents[2], Path.cwd())]
 MCP_PATH = "/mcp"
 
 
 def _load_manifest() -> dict[str, Any]:
     """Load the MCP manifest shipped with the repository."""
-    return json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+    path = next(p for p in MANIFEST_PATHS if p.exists())
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 @mcp.custom_route("/health", methods=["GET"], include_in_schema=False)

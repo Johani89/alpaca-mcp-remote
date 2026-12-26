@@ -20,6 +20,7 @@ explicitly passed when constructing the Alpaca client.
 
 from __future__ import annotations
 
+import copy
 import os
 import threading
 import time
@@ -30,6 +31,7 @@ import pandas as pd
 
 from .config import DEFAULT_CONFIG
 from . import indicators
+from .signal_diagnostics import latest_indicator_snapshot, weighted_score
 
 from alpaca.data.enums import DataFeed
 
@@ -51,7 +53,7 @@ class RuleEngine:
         submit_order: Optional[Callable[[Dict[str, any]], None]] = None,
     ) -> None:
         # Load configuration or fall back to defaults
-        self.config = config.copy() if config is not None else DEFAULT_CONFIG.copy()
+        self.config = copy.deepcopy(config if config is not None else DEFAULT_CONFIG)
         self.tickers: Iterable[str] = self.config.get("tickers", [])
         self.weights: Dict[str, float] = self.config.get("weights", {})
         self.thresholds: Dict[str, float] = self.config.get("thresholds", {})
@@ -141,54 +143,9 @@ class RuleEngine:
 
     def _latest_score(self, df: pd.DataFrame) -> float:
         """Compute a weighted score for the most recent row of data."""
-        ind = self._compute_indicators(df)
-        score = 0.0
-        total_weight = 0.0
-        for name, weight in self.weights.items():
-            series = ind.get(name)
-            if series is None or series.empty:
-                continue
-            value = series.iloc[-1]
-            if pd.isna(value):
-                continue
-            # Normalize each indicator onto [0, 1] or [-1, 1] where sensible
-            norm_value = self._normalize_indicator(name, value)
-            score += weight * norm_value
-            total_weight += weight
-        return (score / total_weight) * 100.0 if total_weight > 0 else 0.0
-
-    def _normalize_indicator(self, name: str, value: float) -> float:
-        """Normalize indicator values into a common scale between 0 and 1.
-
-        For oscillators already in [0, 100] (e.g. RSI), divide by 100.
-        For values that can be negative (e.g. MACD, ROC), map to 0–1 via
-        the arctangent function.
-        """
-        if name in {"sma", "ema", "vwap"}:
-            # Price relative to itself is not informative; treat the signal
-            # as bullish (1) if above last close and bearish (0) if below.
-            return 1.0 if value > 0 else 0.0
-        if name == "rsi":
-            return value / 100.0
-        if name == "macd":
-            return 0.5 + (value / 20.0)  # approximate normalisation
-        if name == "bollinger":
-            return max(0.0, min(1.0, value))
-        if name == "atr":
-            return min(1.0, value * 10)  # large ATR => high volatility
-        if name == "adx":
-            return min(1.0, value / 50.0)
-        if name == "stochastic":
-            return value / 100.0
-        if name == "obv":
-            # OBV is cumulative; sign indicates trend
-            return 1.0 if value > 0 else 0.0
-        if name == "roc":
-            return 0.5 + (value / 20.0)
-        if name == "cci":
-            # CCI around zero; scale down
-            return 0.5 + (value / 400.0)
-        return 0.5
+        # One scoring rule for decisions and for /diagnostics. The old local copy
+        # scored every moving average as bullish regardless of price.
+        return weighted_score(float(df["close"].iloc[-1]), latest_indicator_snapshot(df), self.weights)
 
     # ------------------------------------------------------------------
     # Risk evaluation
@@ -224,8 +181,8 @@ class RuleEngine:
         # Determine stop loss and take profit
         sl_pct = symbol_risk.get("stop_loss_pct", self.risk.get("stop_loss_pct", 0.03))
         tp_pct = symbol_risk.get("take_profit_pct", self.risk.get("take_profit_pct", 0.06))
-        stop_price = price * (1 - sl_pct) if side == "buy" else price * (1 + tp_pct)
-        take_price = price * (1 + tp_pct) if side == "buy" else price * (1 - sl_pct)
+        stop_price = price * (1 - sl_pct) if side == "buy" else price * (1 + sl_pct)
+        take_price = price * (1 + tp_pct) if side == "buy" else price * (1 - tp_pct)
         return {
             "symbol": symbol,
             "qty": qty,
@@ -275,7 +232,8 @@ class RuleEngine:
                     self.submit_order(order)
 
                 self.last_trade_times[symbol] = now
-                self.active_positions[symbol] = True
+                # A dry run opens nothing, so only the cooldown applies to it.
+                self.active_positions[symbol] = not self.dry_run
 
     def _loop(self) -> None:
         """Internal thread loop executing run_once at the configured interval."""
@@ -288,7 +246,7 @@ class RuleEngine:
             # Sleep for the remainder of the interval
             elapsed = time.time() - start_time
             delay = max(0.0, self.interval - elapsed)
-            time.sleep(delay)
+            self._stop_event.wait(delay)  # wakes immediately on stop()
 
     def start(self) -> None:
         """Start the periodic evaluation loop."""

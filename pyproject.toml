@@ -44,7 +44,9 @@ classifiers = [
 # Runtime dependencies (keep minimal and compatible with current requirements.txt)
 dependencies = [
     "mcp==1.21.0",                  # Keep ASGI API deterministic
-    "alpaca-py>=0.29.0",           # Alpaca Trading API client
+    "pydantic>=2.11,<2.12",        # mcp 1.21 breaks on newer releases
+    "uvicorn>=0.31.1,<1",          # HTTP transport
+    "alpaca-py>=0.45,<0.46",           # Alpaca Trading API client
     "python-dotenv>=1.0.0",        # Environment variable management
     "click>=8.1.0",                # CLI framework for commands
     "playwright>=1.49.0"           # Browser automation tools

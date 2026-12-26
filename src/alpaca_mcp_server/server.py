@@ -18,7 +18,8 @@ import json
 import os
 import re
 import sys
-import time
+import hmac
+import uuid
 import argparse
 from datetime import datetime, timedelta, date, timezone
 from typing import Dict, Any, List, Optional, Union
@@ -281,8 +282,6 @@ async def get_account_info() -> str:
             - Portfolio Value
             - Equity
             - Market Values
-            - Pattern Day Trader Status
-            - Day Trades Remaining
     """
     _ensure_clients()
     account = trade_client.get_account()
@@ -295,12 +294,10 @@ async def get_account_info() -> str:
             Currency: {account.currency}
             Buying Power: ${float(account.buying_power):.2f}
             Cash: ${float(account.cash):.2f}
-            Portfolio Value: ${float(account.portfolio_value):.2f}
+            Portfolio Value: ${float(account.equity):.2f}
             Equity: ${float(account.equity):.2f}
             Long Market Value: ${float(account.long_market_value):.2f}
             Short Market Value: ${float(account.short_market_value):.2f}
-            Pattern Day Trader: {'Yes' if account.pattern_day_trader else 'No'}
-            Day Trades Remaining: {account.daytrade_count if hasattr(account, 'daytrade_count') else 'Unknown'}
             """
     return info
 
@@ -403,7 +400,7 @@ async def get_asset(symbol: str) -> str:
                 Tradable: {'Yes' if asset.tradable else 'No'}
                 Marginable: {'Yes' if asset.marginable else 'No'}
                 Shortable: {'Yes' if asset.shortable else 'No'}
-                Easy to Borrow: {'Yes' if asset.easy_to_borrow else 'No'}
+                Borrow Status: {getattr(asset, 'borrow_status', None) or 'Not reported'}
                 Fractionable: {'Yes' if asset.fractionable else 'No'}
                 """
     except Exception as e:
@@ -2395,8 +2392,6 @@ async def get_orders(
             # Additional core fields (these are optional)
             if hasattr(order, 'asset_id') and order.asset_id:
                 result += f"Asset ID: {order.asset_id}\n"
-            if hasattr(order, 'order_type') and order.order_type:
-                result += f"Order Type: {order.order_type}\n"
             if hasattr(order, 'ratio_qty') and order.ratio_qty:
                 result += f"Ratio Quantity: {order.ratio_qty}\n"
             
@@ -2524,7 +2519,7 @@ async def place_stock_order(
                 type=OrderType.MARKET,
                 time_in_force=tif_enum,
                 extended_hours=extended_hours,
-                client_order_id=client_order_id or f"order_{int(time.time())}"
+                client_order_id=client_order_id or f"order_{uuid.uuid4().hex}"
             )
         elif order_type_upper == "LIMIT":
             if limit_price is None:
@@ -2537,7 +2532,7 @@ async def place_stock_order(
                 time_in_force=tif_enum,
                 limit_price=limit_price,
                 extended_hours=extended_hours,
-                client_order_id=client_order_id or f"order_{int(time.time())}"
+                client_order_id=client_order_id or f"order_{uuid.uuid4().hex}"
             )
         elif order_type_upper == "STOP":
             if stop_price is None:
@@ -2550,7 +2545,7 @@ async def place_stock_order(
                 time_in_force=tif_enum,
                 stop_price=stop_price,
                 extended_hours=extended_hours,
-                client_order_id=client_order_id or f"order_{int(time.time())}"
+                client_order_id=client_order_id or f"order_{uuid.uuid4().hex}"
             )
         elif order_type_upper == "STOP_LIMIT":
             if stop_price is None or limit_price is None:
@@ -2564,7 +2559,7 @@ async def place_stock_order(
                 stop_price=stop_price,
                 limit_price=limit_price,
                 extended_hours=extended_hours,
-                client_order_id=client_order_id or f"order_{int(time.time())}"
+                client_order_id=client_order_id or f"order_{uuid.uuid4().hex}"
             )
         elif order_type_upper == "TRAILING_STOP":
             if trail_price is None and trail_percent is None:
@@ -2578,7 +2573,7 @@ async def place_stock_order(
                 trail_price=trail_price,
                 trail_percent=trail_percent,
                 extended_hours=extended_hours,
-                client_order_id=client_order_id or f"order_{int(time.time())}"
+                client_order_id=client_order_id or f"order_{uuid.uuid4().hex}"
             )
         else:
             return f"Invalid order type: {order_type}. Must be one of: MARKET, LIMIT, STOP, STOP_LIMIT, TRAILING_STOP."
@@ -2606,7 +2601,7 @@ async def place_stock_order(
                 limit_price: {order.limit_price}
                 notional: {order.notional}
                 order_class: {order.order_class}
-                order_type: {order.order_type}
+                order_type: {order.type}
                 position_intent: {order.position_intent}
                 qty: {order.qty}
                 ratio_qty: {order.ratio_qty}
@@ -2691,7 +2686,7 @@ async def place_crypto_order(
                 side=order_side,
                 type=OrderType.MARKET,
                 time_in_force=tif_enum,
-                client_order_id=client_order_id or f"crypto_{int(time.time())}"
+                client_order_id=client_order_id or f"crypto_{uuid.uuid4().hex}"
             )
         elif order_type_lower == "limit":
             if limit_price is None:
@@ -2707,7 +2702,7 @@ async def place_crypto_order(
                 type=OrderType.LIMIT,
                 time_in_force=tif_enum,
                 limit_price=limit_price,
-                client_order_id=client_order_id or f"crypto_{int(time.time())}"
+                client_order_id=client_order_id or f"crypto_{uuid.uuid4().hex}"
             )
         elif order_type_lower == "stop_limit":
             if stop_price is None or limit_price is None:
@@ -2724,7 +2719,7 @@ async def place_crypto_order(
                 time_in_force=tif_enum,
                 stop_price=stop_price,
                 limit_price=limit_price,
-                client_order_id=client_order_id or f"crypto_{int(time.time())}"
+                client_order_id=client_order_id or f"crypto_{uuid.uuid4().hex}"
             )
         else:
             return "Invalid order type for crypto. Use: market, limit, stop_limit."
@@ -2752,7 +2747,7 @@ async def place_crypto_order(
                 limit_price: {order.limit_price}
                 notional: {order.notional}
                 order_class: {order.order_class}
-                order_type: {order.order_type}
+                order_type: {order.type}
                 position_intent: {order.position_intent}
                 qty: {order.qty}
                 ratio_qty: {order.ratio_qty}
@@ -2937,21 +2932,14 @@ async def cancel_order_by_id(order_id: str) -> str:
     _ensure_clients()
     try:
         # Cancel the specific order
-        response = trade_client.cancel_order_by_id(order_id)
-        
-        # Format the response
-        status = "Success" if response.status == 200 else "Failed"
-        result = f"""
+        # Alpaca answers an accepted cancel with an empty body; a refusal raises.
+        trade_client.cancel_order_by_id(order_id)
+        return f"""
         Order Cancellation Result:
         ------------------------
-        Order ID: {response.id}
-        Status: {status}
+        Order ID: {order_id}
+        Status: Cancel requested
         """
-        
-        if response.body:
-            result += f"Details: {response.body}\n"
-            
-        return result
         
     except Exception as e:
         return f"Error cancelling order {order_id}: {str(e)}"
@@ -3078,33 +3066,44 @@ def parse_arguments() -> argparse.Namespace:
 
 class AuthHeaderMiddleware:
     """
-    ASGI middleware to extract Authorization headers from incoming HTTP requests.
-    
-    This middleware intercepts HTTP requests, extracts the Authorization header,
-    and stores it in a context variable. The header is then passed along to
-    Alpaca Trading API calls.
+    ASGI middleware that decides who may use the HTTP server.
+
+    - Server holds Alpaca keys: callers must send `Authorization: Bearer
+      <ALPACA_MCP_TOKEN>`. Without that check anyone with the URL could trade.
+    - Server holds no keys: the caller's own Authorization header is passed to
+      Alpaca, so a request without one is refused.
     """
+    PUBLIC_PATHS = {"/health", "/health/", "/.well-known/mcp", "/.well-known/mcp/manifest.json"}
+
     def __init__(self, app):
         self.app = app
-    
+
     async def __call__(self, scope, receive, send):
-        """Process ASGI request and extract Authorization header."""
-        if scope["type"] == "http":
-            # Extract Authorization header
-            headers = dict(scope.get("headers", []))
-            auth_header = headers.get(b"authorization") or headers.get(b"Authorization")
-            
-            if auth_header:
-                auth_value = auth_header.decode("utf-8")
-                # Store the full Authorization header value (e.g., "Bearer <token>")
-                auth_header_context.set(auth_value)
-        
-        # Call the wrapped application
+        if scope["type"] != "http" or scope.get("path") in self.PUBLIC_PATHS:
+            return await self.app(scope, receive, send)
+        supplied = dict(scope.get("headers", [])).get(b"authorization", b"")
+        if TRADE_API_KEY and TRADE_API_SECRET:
+            token = os.getenv("ALPACA_MCP_TOKEN", "")
+            if len(token) < 32:
+                return await self._refuse(send, 503, "Set ALPACA_MCP_TOKEN (32 or more random characters) to enable this server.")
+            if not hmac.compare_digest(supplied, ("Bearer " + token).encode()):
+                return await self._refuse(send, 401, "unauthorized")
+            return await self.app(scope, receive, send)
+        if not supplied:
+            return await self._refuse(send, 401, "unauthorized")
+        marker = auth_header_context.set(supplied.decode("latin-1"))
         try:
             await self.app(scope, receive, send)
         finally:
-            # Clear auth header from context after request
-            auth_header_context.set(None)
+            auth_header_context.reset(marker)
+
+    @staticmethod
+    async def _refuse(send, status, message):
+        body = json.dumps({"error": message}).encode()
+        await send({"type": "http.response.start", "status": status, "headers": [
+            (b"content-type", b"application/json"), (b"content-length", str(len(body)).encode()),
+            (b"www-authenticate", b"Bearer")]})
+        await send({"type": "http.response.body", "body": body})
 
 
 class AlpacaMCPServer:
@@ -3138,48 +3137,9 @@ class AlpacaMCPServer:
     def run(self, transport: str = "stdio", host: str = "0.0.0.0", port: int = 8000) -> None:
     # def run(self, transport: str = "stdio", host: str = "127.0.0.1", port: int = 8000) -> None:
         if transport == "streamable-http":
-            # Configure FastMCP settings for host/port with current MCP versions
-            mcp.settings.host = host
-            mcp.settings.port = port
-            
-            # Try to wrap the MCP app with auth header middleware for HTTP transport
-            # This enables extracting the Authorization header from incoming requests
-            # and passing it along to Alpaca Trading API calls
-            try:
-                # Get the underlying ASGI application
-                if hasattr(mcp, '_app'):
-                    original_app = mcp._app
-                    mcp._app = AuthHeaderMiddleware(original_app)
-                elif hasattr(mcp, 'app'):
-                    original_app = mcp.app
-                    mcp.app = AuthHeaderMiddleware(original_app)
-            except Exception as e:
-                # If we can't wrap the app, log a warning but continue
-                print(f"Note: Could not apply AuthHeaderMiddleware: {e}", file=sys.stderr)
-                print("Authorization header passthrough may not work correctly", file=sys.stderr)
-            
-            mcp.run(transport="streamable-http")
+            # Serve the same authenticated application Railway uses.
+            import uvicorn
+            from alpaca_mcp_server.app import app
+            uvicorn.run(app, host=host, port=port)
         else:
             mcp.run(transport="stdio")
-
-# Railway + ChatGPT discovery fix
-from fastapi import FastAPI
-import uvicorn
-
-app = FastAPI()
-from fastapi.responses import JSONResponse
-
-@app.get("/health")
-@app.get("/health/")
-async def health():
-    return {"status": "ok"}
-
-@app.get("/mcp")
-async def mcp_discovery():
-    return mcp.get_manifest()
-
-@app.get("/.well-known/mcp")
-async def well_known_mcp():
-    return mcp.get_manifest()
-
-

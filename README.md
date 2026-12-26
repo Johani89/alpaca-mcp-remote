@@ -1074,7 +1074,7 @@ curl -X POST https://your-mcp-server.com/mcp \
 No special configuration required! The MCP server automatically:
 - Detects the `Authorization` header in incoming HTTP requests (when using `--transport streamable-http`)
 - Passes the header to Alpaca Trading API calls
-- Falls back to environment variable credentials if no Authorization header is present
+- When the server holds its own Alpaca keys, passthrough is off: every request must instead send `Authorization: Bearer <ALPACA_MCP_TOKEN>` (32+ random characters, set on the server). Requests without it are refused
 
 ### Obtaining OAuth Tokens
 
